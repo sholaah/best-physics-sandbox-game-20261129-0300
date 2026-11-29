@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bengkel Rakit Kali Code — sandbox fisika</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #2b2118; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #game {
+    width: min(100vw, 160vh);
+    height: min(100vh, 62.5vw);
+    display: block;
+    background: #ffe9b8;
+    cursor: crosshair;
+    image-rendering: auto;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="800"></canvas>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
