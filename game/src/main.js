@@ -193,6 +193,7 @@ if (shot) {
   game.shotMode = shot;
   game.frozen = true;
   game.animTime = 1.2;
+  game.mouse = { x: -100, y: -100 }; // no ghost preview in a still frame
   loadLevel(0);
   const staged = stageShot(shot, game);
   game.screen = staged.screen;

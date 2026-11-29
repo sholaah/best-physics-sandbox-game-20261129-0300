@@ -7,7 +7,7 @@ import { LEVELS } from './levels.js';
 export const FEATS = [
   { id: 'jembatan-pertama', name: 'Jembatan Pertama', desc: 'Selesaikan level Jembatan Code', test: (g) => g.wonLevels.has('jembatan-code') },
   { id: 'runtuh-sempurna', name: 'Runtuh Sempurna', desc: 'Robohkan menara dengan ≤ 2 TNT', test: (g) => g.wonLevels.has('runtuh-sempurna') },
-  { id: 'terbang-100m', name: 'Terbang 100 m', desc: 'Rakit melayang melewati 1120 px', test: (g) => g.world.stats.maxDistance > 1120 },
+  { id: 'terbang-100m', name: 'Terbang 100 m', desc: 'Rakit melayang melewati 1120 px', test: (g) => g.world.stats.maxX > 1120 },
   { id: 'tanpa-tnt', name: 'Tanpa TNT', desc: 'Menangkan satu level tanpa meledakkan apa pun', test: (g) => g.wonLevels.size > 0 && g.world.stats.exploded === 0 },
   { id: 'telur-selamat', name: 'Telur Selamat', desc: 'Selesaikan Lindungi Telur', test: (g) => g.wonLevels.has('lindungi-telur') },
   { id: 'menara-400', name: 'Menara 400', desc: 'Bangun setinggi 400 px', test: (g) => g.world.stats.maxHeight >= 400 },

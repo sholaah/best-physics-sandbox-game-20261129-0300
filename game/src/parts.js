@@ -10,6 +10,7 @@ let nextPartId = 1;
 
 function addParticle(world, x, y, mass, pinned) {
   const p = makeParticle(x, y, mass, pinned);
+  p.inPart = true;
   world.particles.push(p);
   return world.particles.length - 1;
 }
@@ -79,10 +80,13 @@ export function buildPart(world, type, x, y, angle) {
     part.data.lift = true;
     part.data.radius = 30;
   } else if (type === 'rocket') {
-    P(-16, 0, 2); P(16, 0, 2); C(0, 1, 'rod');
+    // A rigid triangle: nose + two tail fins, so it pushes straight
+    // instead of spinning on a single hinge.
+    P(20, 0, 1.5); P(-14, -11, 1); P(-14, 11, 1);
+    C(0, 1, 'rod'); C(0, 2, 'rod'); C(1, 2, 'rod');
     part.data.thrust = true;
     part.data.fuel = 3.0;
-    part.data.len = 32;
+    part.data.len = 34;
   } else if (type === 'tnt') {
     P(0, 0, 1.5);
     part.data.fuse = 1.2;
@@ -103,7 +107,10 @@ export function buildPart(world, type, x, y, angle) {
     part.data.grown = 0;
     part.data.len = 60;
   } else if (type === 'sail') {
-    P(-35, 0, 0.8); P(35, 0, 0.8); C(0, 1, 'rod');
+    // A rigid triangle — cloth + mast in one part — so the wind pushes
+    // the boat instead of flopping the sail underwater.
+    P(-35, 0, 0.8); P(35, 0, 0.8); P(0, -52, 0.8);
+    C(0, 1, 'rod'); C(0, 2, 'rod'); C(1, 2, 'rod');
     part.data.sail = true;
     part.data.len = 70;
   } else if (type === 'weight') {
@@ -115,13 +122,13 @@ export function buildPart(world, type, x, y, angle) {
 }
 
 // Snap a free end of a new part to the nearest existing particle, so builds
-// hold together: a joint forms when two part-ends land within 26 px.
+// hold together: a joint forms when two part-ends land within 40 px.
 export function weldNearby(world, part) {
   let welded = 0;
   for (const pi of part.plist) {
     const p = world.particles[pi];
     let best = -1;
-    let bestD = 26;
+    let bestD = 40;
     for (let i = 0; i < world.particles.length; i += 1) {
       if (part.plist.includes(i)) continue;
       const q = world.particles[i];

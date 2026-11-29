@@ -15,29 +15,21 @@ function scriptedBuild(world, placements) {
   }
 }
 
-function runSteps(world, seconds) {
-  world.mode = 'test';
-  const n = Math.round(seconds / STEP);
-  for (let i = 0; i < n; i += 1) stepWorld(world, STEP);
-}
-
-// start: the workshop at the riverbank — a half-built bridge, the toolbar
-// and the HUD all visible, the bridge sagging a little under its own weight.
+// start: the workshop at the riverbank
+// start: the workshop at the riverbank — a half-built bridge welded to the
+// left anchor, the toolbar and the HUD all visible. Staged in build mode,
+// so the bridge sits exactly as placed: clean, straight, readable.
 function stageStart(game) {
   const world = createWorld(levelById('jembatan-code'), 1);
   game.world = world;
   game.levelIndex = 0;
   scriptedBuild(world, [
-    ['plank', 430, 628, 0.12],
-    ['plank', 505, 622, -0.08],
-    ['plank', 580, 622, 0.06],
-    ['plank', 655, 626, -0.04],
+    ['plank', 445, 634, 0],
+    ['plank', 530, 634, 0],
+    ['plank', 615, 634, 0],
     ['beam', 300, 628, 0],
     ['wheel', 240, 612, 0],
   ]);
-  world.mode = 'test';
-  for (let i = 0; i < 90; i += 1) stepWorld(world, STEP);
-  world.mode = 'build';
   return { screen: 'play' };
 }
 
@@ -51,13 +43,14 @@ function stagePlay(game) {
     ['plank', 300, 612, 0],
     ['plank', 390, 612, 0],
     ['beam', 345, 596, 0],
-    ['balloon', 300, 560, 0],
-    ['balloon', 390, 560, 0],
-    ['rocket', 345, 620, -1.5708],
+    ['balloon', 255, 590, 0],
+    ['balloon', 435, 590, 0],
+    ['rocket', 345, 612, -1.5708],
+    ['sail', 320, 596, 0],
     ['wheel', 345, 580, 0],
   ]);
   world.mode = 'test';
-  for (let i = 0; i < 420; i += 1) stepWorld(world, STEP);
+  for (let i = 0; i < 100; i += 1) stepWorld(world, STEP);
   return { screen: 'play' };
 }
 
@@ -73,7 +66,7 @@ function stageEnd(game) {
     ['rocket', 900, 600, 0.6],
   ]);
   world.mode = 'test';
-  for (let i = 0; i < 330; i += 1) stepWorld(world, STEP);
+  for (let i = 0; i < 240; i += 1) stepWorld(world, STEP);
   return { screen: 'play' };
 }
 

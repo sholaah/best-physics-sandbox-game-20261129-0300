@@ -154,7 +154,7 @@ function drawHut(ctx) {
 
 function drawCharacter(ctx, game) {
   const ch = characterById(game.world.level.character);
-  const x = 320;
+  const x = 350;
   const y = GROUND_Y;
   // Body
   ctx.fillStyle = ch.color;
@@ -265,30 +265,33 @@ function drawPart(ctx, world, part) {
       break;
     }
     case 'rocket': {
-      if (!b) break;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.hypot(dx, dy) || 1;
-      const nx = -dy / d;
-      const ny = dx / d;
+      const nose = P(0);
+      const f1 = P(1);
+      const f2 = P(2);
+      if (!nose || !f1 || !f2) break;
       ctx.fillStyle = '#dfe6ee';
       ctx.beginPath();
-      ctx.moveTo(a.x + nx * 9, a.y + ny * 9);
-      ctx.lineTo(b.x + nx * 9, b.y + ny * 9);
-      ctx.lineTo(b.x + nx * 5, b.y + ny * 5);
-      ctx.lineTo(b.x, b.y);
-      ctx.lineTo(b.x - nx * 5, b.y - ny * 5);
-      ctx.lineTo(a.x - nx * 9, a.y - ny * 9);
+      ctx.moveTo(nose.x, nose.y);
+      ctx.lineTo(f1.x, f1.y);
+      ctx.lineTo(f2.x, f2.y);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = COLORS.ironDark;
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.fillStyle = COLORS.accent;
-      ctx.beginPath(); ctx.arc(a.x, a.y, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(nose.x, nose.y, 5, 0, Math.PI * 2); ctx.fill();
       if (world.mode === 'test' && part.data.fuel > 0) {
+        const mx = (f1.x + f2.x) / 2;
+        const my = (f1.y + f2.y) / 2;
+        const dx = nose.x - mx;
+        const dy = nose.y - my;
+        const d = Math.hypot(dx, dy) || 1;
         ctx.fillStyle = '#ff9f43';
         ctx.beginPath();
-        ctx.moveTo(a.x - nx * 6, a.y - ny * 6);
-        ctx.lineTo(a.x - (dx / d) * 26, a.y - (dy / d) * 26);
-        ctx.lineTo(a.x + nx * 6, a.y + ny * 6);
+        ctx.moveTo(mx - (dy / d) * 6, my + (dx / d) * 6);
+        ctx.lineTo(mx - (dx / d) * 26, my - (dy / d) * 26);
+        ctx.lineTo(mx + (dy / d) * 6, my - (dx / d) * 6);
         ctx.closePath();
         ctx.fill();
       }
@@ -356,17 +359,18 @@ function drawPart(ctx, world, part) {
       break;
     }
     case 'sail': {
-      if (!b) break;
+      const c = P(2);
+      if (!b || !c) break;
       ctx.fillStyle = COLORS.sail;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
-      ctx.lineTo((a.x + b.x) / 2, Math.min(a.y, b.y) - 52);
+      ctx.lineTo(c.x, c.y);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = COLORS.woodDark;
       ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo((a.x + b.x) / 2, Math.min(a.y, b.y)); ctx.lineTo((a.x + b.x) / 2, Math.min(a.y, b.y) - 52); ctx.stroke();
+      ctx.stroke();
       break;
     }
     case 'weight': {
@@ -449,7 +453,8 @@ function drawHud(ctx, game) {
   ctx.fillStyle = COLORS.woodDark;
   ctx.fillRect(0, HUD_H - 3, VIEW.width, 3);
   text(ctx, `Level ${game.levelIndex + 1}/12 — ${level.name}`, 16, 24, 20, COLORS.hud);
-  text(ctx, level.brief, 16, 46, 12, '#6b5a44');
+  const brief = level.brief.length > 82 ? `${level.brief.slice(0, 82)}…` : level.brief;
+  text(ctx, brief, 16, 46, 12, '#6b5a44');
   const left = level.budget - world.budgetUsed;
   text(ctx, `Kayu: ${left}/${level.budget}`, 700, 24, 16, left < 0 ? COLORS.accent : COLORS.hud, 'bold');
   text(ctx, `Skor: ${world.score}`, 700, 46, 13, COLORS.hud);
@@ -529,8 +534,12 @@ function wrapText(ctx, str, x, y, maxW, size, color, lineH) {
 function drawBanner(ctx, game) {
   const world = game.world;
   if (world.mode !== 'won' && world.mode !== 'lost') return;
-  ctx.fillStyle = 'rgba(43,33,24,0.55)';
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  // In a frozen screenshot frame the scene stays bright behind the banner,
+  // so the collapse that earned the win is still visible.
+  if (!game.frozen) {
+    ctx.fillStyle = 'rgba(43,33,24,0.55)';
+    ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  }
   ctx.fillStyle = COLORS.panel;
   roundRect(ctx, 340, 250, 600, 220, 14);
   ctx.fill();

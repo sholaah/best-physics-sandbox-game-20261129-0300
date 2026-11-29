@@ -4,7 +4,7 @@
 // on sails), breaks overstressed wood and asks the level whether it is won.
 import { GRAVITY, STEP, VIEW } from './config.js';
 import {
-  applyWater, breakOverstressed, collideParticles, collideTerrain, explode, integrate, solveConstraints,
+  applyWater, breakOverstressed, collideParticles, collideSegments, collideTerrain, explode, integrate, solveConstraints,
 } from './physics.js';
 import { buildPart, partIntact, removePart } from './parts.js';
 import { makeRng } from './rng.js';
@@ -24,7 +24,7 @@ export function createWorld(level, seed) {
     budgetUsed: 0,
     events: [], // {kind, x, y, text} for sound + particles + feats
     dust: [], // {x, y, vx, vy, life, size, color}
-    stats: { broken: 0, exploded: 0, maxHeight: 0, maxDistance: 0, partsPlaced: 0 },
+    stats: { broken: 0, exploded: 0, maxHeight: 0, maxDistance: 0, maxX: 0, partsPlaced: 0 },
     message: '',
     messageTimer: 0,
     wind: 0,
@@ -69,24 +69,31 @@ function partBehaviours(world, dt) {
   for (const part of world.parts) {
     if (part.type === 'balloon') {
       const p = world.particles[part.plist[0]];
-      if (p && !p.dead) p.fy -= GRAVITY * p.mass * 2.6;
+      // One balloon lifts about 13 mass units: two of them carry a small
+      // raft gently, one alone barely holds a plank. (The rise speed is
+      // capped after the solver runs, in stepWorld.)
+      if (p && !p.dead) p.fy -= GRAVITY * 13;
     } else if (part.type === 'rocket') {
       if (part.data.fuel > 0) {
         part.data.fuel -= dt;
-        const a = world.particles[part.plist[0]];
-        const b = world.particles[part.plist[1]];
-        if (a && b && !a.dead && !b.dead) {
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
+        const nose = world.particles[part.plist[0]];
+        const b1 = world.particles[part.plist[1]];
+        const b2 = world.particles[part.plist[2]];
+        if (nose && b1 && b2 && !nose.dead && !b1.dead && !b2.dead) {
+          // Thrust pushes from the tail's midpoint toward the nose.
+          const mx = (b1.x + b2.x) / 2;
+          const my = (b1.y + b2.y) / 2;
+          const dx = nose.x - mx;
+          const dy = nose.y - my;
           const d = Math.hypot(dx, dy) || 1;
-          const push = 2600;
-          a.fx += (-dx / d) * push;
-          a.fy += (-dy / d) * push;
-          b.fx += (-dx / d) * push;
-          b.fy += (-dy / d) * push;
+          const push = 2200;
+          for (const pi of part.plist) {
+            const p = world.particles[pi];
+            if (p && !p.dead) { p.fx += (dx / d) * push; p.fy += (dy / d) * push; }
+          }
           if (world.steps % 3 === 0) {
             world.dust.push({
-              x: a.x, y: a.y, vx: (dx / d) * 120, vy: (dy / d) * 120 + 40,
+              x: mx, y: my, vx: (-dx / d) * 120, vy: (-dy / d) * 120 + 40,
               life: 0.4, age: 0, size: 4, color: '#ff9f43',
             });
           }
@@ -154,14 +161,31 @@ export function stepWorld(world, dt) {
     applyWater(world.particles);
     if (world.current) {
       for (const p of world.particles) {
-        if (!p.dead && p.inv !== 0 && p.x > 470 && p.x < 810 && p.y > 600) p.fx += world.current * p.mass;
+        // The flow is depth-proportional: a particle just under the
+        // surface barely feels it, one 60 px down feels it fully — so a
+        // wheel held in the river turns instead of just drifting.
+        if (!p.dead && p.inv !== 0 && p.x > 470 && p.x < 810 && p.y > 640) {
+          const depth = Math.min(1, (p.y - 640) / 60);
+          p.fx += world.current * p.mass * depth;
+        }
       }
     }
     integrate(world.particles, h, 1);
     solveConstraints(world.constraints, world.particles, 6);
     collideParticles(world.particles);
-    collideTerrain(world.particles);
+    collideSegments(world.particles, world.constraints);
+    collideTerrain(world.particles, h);
     solveConstraints(world.constraints, world.particles, 3);
+    // A balloon never drags its load up faster than 250 px/s: the cap is
+    // applied after the solver runs, so it limits the real velocity
+    // instead of fighting the lift force before it is applied.
+    for (const part of world.parts) {
+      if (part.type !== 'balloon') continue;
+      const p = world.particles[part.plist[0]];
+      if (!p || p.dead) continue;
+      const vy = (p.y - p.oy) / h;
+      if (vy < -250) p.oy = p.y + 250 * h;
+    }
   }
   world.time += dt;
   world.steps += 1;
@@ -173,11 +197,15 @@ export function stepWorld(world, dt) {
     world.events.push({ kind: 'snap', x: snap.x, y: snap.y });
     world.stats.broken += 1;
   }
-  // Track how high / far the player's build travels.
+  // Track how high / far the player's build travels (onscreen only, so a
+  // runaway balloon or rocket cannot fake the record). maxX is the same
+  // reach without the height cap, for levels that judge a long flight.
   for (const part of world.parts) {
     for (const pi of part.plist) {
       const p = world.particles[pi];
       if (!p || p.dead) continue;
+      if (p.x > world.stats.maxX && p.x < 2000) world.stats.maxX = p.x;
+      if (p.x < -100 || p.x > 1400 || p.y < -200 || p.y > 900) continue;
       const height = 640 - p.y;
       if (height > world.stats.maxHeight) world.stats.maxHeight = height;
       if (p.x > world.stats.maxDistance) world.stats.maxDistance = p.x;

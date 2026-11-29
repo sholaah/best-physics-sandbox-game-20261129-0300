@@ -79,6 +79,8 @@ export function solveConstraints(constraints, particles, iterations) {
 }
 
 // Wood snaps: a rod stretched far past its rest length breaks with a crack.
+// Short welds get an absolute slack too — a 2 px joint must not snap from
+// a 2 px jitter.
 export function breakOverstressed(constraints, particles, ratio) {
   const broken = [];
   for (let i = 0; i < constraints.length; i += 1) {
@@ -90,7 +92,7 @@ export function breakOverstressed(constraints, particles, ratio) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist > c.rest * ratio) {
+    if (dist > c.rest * ratio && dist - c.rest > 8) {
       c.broken = true;
       broken.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
@@ -121,13 +123,68 @@ export function collideParticles(particles) {
         a.y -= ny * push * (a.inv / wSum) * 2 * 0.5;
         b.x += nx * push * (b.inv / wSum) * 2 * 0.5;
         b.y += ny * push * (b.inv / wSum) * 2 * 0.5;
+        // Friction: touching particles drag each other a little, so stacks
+        // of planks settle instead of sliding off forever.
+        const avx = a.x - a.ox;
+        const avy = a.y - a.oy;
+        const bvx = b.x - b.ox;
+        const bvy = b.y - b.oy;
+        const dvx = (bvx - avx) * 0.12;
+        const dvy = (bvy - avy) * 0.12;
+        a.ox += dvx * (a.inv / wSum);
+        a.oy += dvy * (a.inv / wSum);
+        b.ox -= dvx * (b.inv / wSum);
+        b.oy -= dvy * (b.inv / wSum);
+      }
+    }
+  }
+}
+
+// Free particles (the egg, the ball, falling rocks — anything that is not
+// itself part of a built part) also collide with rod segments, not just
+// with their endpoints: a rock must bounce off the middle of a roof plank,
+// and an egg must rest on it, not slip through between its ends. Particles
+// that belong to a part (p.inPart) skip this pass, so welded joints are
+// never pushed apart by the segments they join.
+export function collideSegments(particles, constraints) {
+  for (let ci = 0; ci < constraints.length; ci += 1) {
+    const c = constraints[ci];
+    if (c.broken || c.kind !== 'rod') continue;
+    const a = particles[c.a];
+    const b = particles[c.b];
+    if (!a || !b || a.dead || b.dead) continue;
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const len2 = abx * abx + aby * aby;
+    if (len2 < 1) continue;
+    for (let i = 0; i < particles.length; i += 1) {
+      const p = particles[i];
+      if (p.dead || p.inv === 0 || p.inPart) continue;
+      if (i === c.a || i === c.b) continue;
+      let t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const cx = a.x + abx * t;
+      const cy = a.y + aby * t;
+      const dx = p.x - cx;
+      const dy = p.y - cy;
+      const min = p.r + 5;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < min * min && d2 > 0.01) {
+        const d = Math.sqrt(d2);
+        const push = min - d;
+        p.x += (dx / d) * push;
+        p.y += (dy / d) * push;
       }
     }
   }
 }
 
 // Terrain: flat banks, the river gap in the middle, side walls, floor.
-export function collideTerrain(particles) {
+// Ground contact applies Coulomb friction: it decelerates sliding by up
+// to 500 px/s^2 and stops slow slides outright, so a wheel rolls and a
+// sailboat can still be dragged, instead of every touch killing all speed.
+export function collideTerrain(particles, dt) {
+  const stop = 500 * (dt || 1 / 60);
   for (let i = 0; i < particles.length; i += 1) {
     const p = particles[i];
     if (p.inv === 0 || p.dead) continue;
@@ -137,25 +194,31 @@ export function collideTerrain(particles) {
     if (!inRiver) {
       if (p.y > GROUND_Y - p.r) {
         p.y = GROUND_Y - p.r;
-        // Friction: kill some horizontal slide on landing.
-        p.ox = p.x - (p.x - p.ox) * 0.4;
         p.oy = p.y;
+        const vx = p.x - p.ox;
+        if (Math.abs(vx) <= stop) p.ox = p.x;
+        else p.ox += Math.sign(vx) * stop;
       }
     } else if (p.y > RIVER.bottom - p.r) {
       p.y = RIVER.bottom - p.r;
       p.oy = p.y;
+      const vx = p.x - p.ox;
+      if (Math.abs(vx) <= stop) p.ox = p.x;
+      else p.ox += Math.sign(vx) * stop;
     }
   }
 }
 
-// Water: buoyancy + drag for particles under the river surface.
+// Water: buoyancy + drag for particles under the river surface. Buoyancy
+// reaches full weight at 45 px of draft, so a hull floats with its deck
+// near the surface instead of dragging along the riverbed.
 export function applyWater(particles) {
   for (let i = 0; i < particles.length; i += 1) {
     const p = particles[i];
     if (p.inv === 0 || p.dead) continue;
     if (p.x > RIVER.x0 && p.x < RIVER.x1 && p.y > RIVER.surface) {
-      const depth = Math.min(1, (p.y - RIVER.surface) / 90);
-      p.fy -= GRAVITY * p.mass * 0.85 * depth;
+      const depth = Math.min(1, (p.y - RIVER.surface) / 45);
+      p.fy -= GRAVITY * p.mass * 1.15 * depth;
       p.fx -= (p.x - p.ox) * 0.12 * p.mass;
       p.fy -= (p.y - p.oy) * 0.06 * p.mass;
     }

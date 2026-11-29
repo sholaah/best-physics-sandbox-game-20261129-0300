@@ -3,9 +3,9 @@
 // posts, a tower, an egg, a target...) and a check that reads the live
 // simulation and decides won / lost. Nothing here is scripted: the same
 // physics the player plays with decides every verdict.
-import { makeParticle } from './physics.js';
+import { makeConstraint, makeParticle } from './physics.js';
 import { buildPart } from './parts.js';
-import { placePart } from './world.js';
+import { countIntactParts, placePart } from './world.js';
 
 function towerFloors(world, x, floors, pinBase) {
   const parts = [];
@@ -18,14 +18,35 @@ function towerFloors(world, x, floors, pinBase) {
     }
     parts.push(part);
   }
+  // Cross-brace each floor to the one above, so the tower stands as a
+  // rigid truss until a blast breaks it — it must not fall on its own.
+  for (let f = 0; f < floors - 1; f += 1) {
+    for (let e = 0; e < 2; e += 1) {
+      world.constraints.push(makeConstraint(parts[f].plist[e], parts[f + 1].plist[e], 14, 'rod', 1));
+      parts[f].clist.push(world.constraints.length - 1);
+    }
+  }
   return parts;
 }
 
+function towerDownCount(world, tower, towerX) {
+  // A floor counts as down only when it is lying on the ground or has been
+  // thrown clear of the tower — a floor still perched at its height is up,
+  // even if it sagged a few pixels under load.
+  return tower.filter((part) => {
+    const ps = part.plist.map((pi) => world.particles[pi]).filter((p) => p && !p.dead);
+    if (ps.length === 0) return true;
+    const cx = ps.reduce((s, p) => s + p.x, 0) / ps.length;
+    const onGround = ps.every((p) => p.y > 633);
+    return onGround || Math.abs(cx - towerX) > 70;
+  }).length;
+}
+
 function playerSpan(world) {
-  // A player part particle floating over the river, below deck height.
+  // A player part particle over the river: a sagging bridge still counts.
   return world.parts.some((part) => part.plist.some((pi) => {
     const p = world.particles[pi];
-    return p && !p.dead && p.x > 500 && p.x < 780 && p.y < 636;
+    return p && !p.dead && p.x > 500 && p.x < 780 && p.y < 700;
   }));
 }
 
@@ -66,11 +87,7 @@ export const LEVELS = [
     },
     check(world) {
       if (world.time < 1) return null;
-      const tower = world.tower || [];
-      const down = tower.filter((part) => part.plist.every((pi) => {
-        const p = world.particles[pi];
-        return !p || p.dead || p.y > 610;
-      })).length;
+      const down = towerDownCount(world, world.tower || [], 1000);
       if (down >= 4) {
         return { won: true, score: scoreFor(world, 900), text: 'Menara roboh rata! Raka bersorak.' };
       }
@@ -79,15 +96,17 @@ export const LEVELS = [
   },
   {
     id: 'rakit-terbang', name: 'Rakit Terbang', character: 'raka', budget: 16,
-    brief: 'Rakit harus terbang sejauh mungkin! Balon mengangkat, roket mendorong. Seberapa jauh rakitmu bisa melayang?',
+    brief: 'Rakit harus terbang sejauh mungkin! Balon mengangkat, roket mendorong, layar menangkap angin kencang. Seberapa jauh rakitmu bisa melayang?',
     setup(world) {
-      world.wind = 120;
+      world.wind = 500;
       world.scenery.push({ kind: 'sign', x: 200, y: 560, text: 'LANDASAN RAKIT' });
       world.scenery.push({ kind: 'flag', x: 1150, y: 640, text: '100 m' });
     },
     check(world) {
-      if (world.time > 2 && world.stats.maxDistance > 1120) {
-        return { won: true, score: Math.round(world.stats.maxDistance), text: `Rakit melayang ${Math.round(world.stats.maxDistance - 200)} px!` };
+      // A real raft holds together (4+ parts intact) and its furthest
+      // piece passes the 100 m flag — height does not matter, reach does.
+      if (world.time > 2 && world.stats.maxX > 1120 && countIntactParts(world) >= 4) {
+        return { won: true, score: Math.round(world.stats.maxX), text: `Rakit melayang ${Math.round(world.stats.maxX - 200)} px!` };
       }
       return null;
     },
@@ -115,7 +134,7 @@ export const LEVELS = [
   },
   {
     id: 'menara-darno', name: 'Menara Darno', character: 'darno', budget: 18,
-    brief: 'Darno menantang: bangun menara setinggi 400 px yang tetap berdiri 5 detik. Kayu, tali, dan jangkar — susun dengan sabar.',
+    brief: 'Darno menantang: bangun menara setinggi 400 px yang tetap berdiri 5 detik. Tips Sinta: dua tiang sejajar dengan palang menyilang jauh lebih kokoh daripada satu tiang.',
     setup(world) {
       world.scenery.push({ kind: 'flag', x: 300, y: 240, text: '400 px' });
     },
@@ -217,7 +236,9 @@ export const LEVELS = [
         const p = world.particles[ri];
         if (!p || p.dead) continue;
         const s = world.stall;
-        if (p.x > s.x - s.w / 2 && p.x < s.x + s.w / 2 && p.y > s.y - 10 && p.y < s.y + s.h) {
+        // A hit means the rock reached the stall's base on the ground:
+        // a rock resting on a roof above it does not count.
+        if (p.x > s.x - s.w / 2 && p.x < s.x + s.w / 2 && p.y > 620 && p.y < 640) {
           s.hit = true;
         }
       }
@@ -232,15 +253,16 @@ export const LEVELS = [
   },
   {
     id: 'perahu-layar', name: 'Perahu Layar', character: 'sinta', budget: 16,
-    brief: 'Angin bertiup ke kanan. Rakit perahu berlayar dan bawa sampai ujung kanan Kali Code — layar menangkap angin, balon membantu.',
+    brief: 'Angin bertiup ke kanan. Rakit perahu dan bawa sampai TEPI KANAN Kali Code — bangun perahumu langsung di atas air, layar menangkap angin.',
     setup(world) {
       world.wind = 320;
       world.scenery.push({ kind: 'sign', x: 640, y: 560, text: 'ANGIN →' });
-      world.scenery.push({ kind: 'flag', x: 1200, y: 640, text: 'FINISH' });
+      world.scenery.push({ kind: 'flag', x: 860, y: 640, text: 'TEPI KANAN' });
     },
     check(world) {
-      if (world.time > 2 && world.stats.maxDistance > 1180) {
-        return { won: true, score: Math.round(world.stats.maxDistance), text: 'Perahu sampai finish!' };
+      // Reaching the far bank (past the river's right edge) is the crossing.
+      if (world.time > 2 && world.stats.maxDistance > 840) {
+        return { won: true, score: Math.round(world.stats.maxDistance), text: 'Perahu sampai tepi kanan!' };
       }
       return null;
     },
@@ -257,11 +279,7 @@ export const LEVELS = [
     check(world) {
       if (world.time < 1) return null;
       const tntUsed = world.stats.exploded;
-      const tower = world.tower || [];
-      const down = tower.filter((part) => part.plist.every((pi) => {
-        const p = world.particles[pi];
-        return !p || p.dead || p.y > 610;
-      })).length;
+      const down = towerDownCount(world, world.tower || [], 1000);
       if (down >= 5 && tntUsed <= 2) {
         return { won: true, score: 1200 - tntUsed * 200, text: 'Gudang rata — dan hemat TNT!' };
       }
